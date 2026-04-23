@@ -315,6 +315,39 @@
   .btn-confirm { background:linear-gradient(135deg,#0d9488,#0a7a70); border:none; color:#fff; padding:.55rem 1.4rem; border-radius:9px; font-family:'Sora',sans-serif; font-size:.85rem; font-weight:600; cursor:pointer; }
   .btn-confirm:hover { box-shadow:0 4px 14px rgba(13,148,136,.35); }
 
+  /* ── SEARCH BAR ───────────────────────────── */
+  .search-bar {
+    display:flex; align-items:center; gap:0.8rem;
+    background:var(--card); border:1px solid var(--border); border-radius:14px;
+    padding:0.9rem 1.2rem; margin-bottom:1.2rem;
+  }
+  .search-icon { font-size:1.1rem; flex-shrink:0; color:var(--muted); }
+  .search-input {
+    flex:1; background:transparent; border:none; color:var(--text);
+    font-family:'Sora',sans-serif; font-size:0.92rem; outline:none;
+  }
+  .search-input::placeholder { color:var(--muted); }
+  .search-count {
+    font-size:0.75rem; color:var(--muted); white-space:nowrap;
+    background:rgba(56,189,248,0.1); border:1px solid rgba(56,189,248,0.2);
+    padding:0.25rem 0.7rem; border-radius:999px; font-family:'JetBrains Mono';
+  }
+  .search-clear {
+    background:none; border:1px solid var(--border); color:var(--muted);
+    padding:0.3rem 0.8rem; border-radius:8px; font-family:'Sora',sans-serif;
+    font-size:0.78rem; cursor:pointer; transition:all .15s; display:none;
+  }
+  .search-clear.visible { display:block; }
+  .search-clear:hover { border-color:var(--orange); color:var(--orange); }
+
+  /* storage restored badge */
+  .storage-badge {
+    display:none; align-items:center; gap:.4rem;
+    background:rgba(22,163,74,.15); border:1px solid rgba(22,163,74,.3);
+    color:#4ade80; padding:.2rem .8rem; border-radius:999px; font-size:.72rem;
+  }
+  .storage-badge.visible { display:flex; }
+
   /* header tag when custom file loaded */
   .file-badge {
     display:none; align-items:center; gap:.4rem;
@@ -337,6 +370,7 @@
       <span class="logo-sub">2160016 Data Dashboard</span>
     </div>
   </div>
+  <div class="storage-badge" id="storage-badge">💾 <span id="storage-badge-name">Restored from cache</span></div>
   <div class="file-badge" id="file-badge">📂 <span id="file-badge-name">Custom File</span></div>
   <div class="header-stats">
     <div class="hstat"><div class="hstat-val">212</div><div class="hstat-lbl">Students</div></div>
@@ -432,6 +466,16 @@
   </div>
 
   <!-- ═══ FILTER & MAIN DASHBOARD ══════════════════════ -->
+
+  <!-- ═══ STUDENT SEARCH ══════════════════════════════════ -->
+  <div class="search-bar">
+    <span class="search-icon">🔍</span>
+    <input class="search-input" id="student-search" type="text"
+      placeholder="Search by name, class, father's name, contact, Student ID…"
+      oninput="handleSearch()" autocomplete="off"/>
+    <span class="search-count" id="search-count" style="display:none"></span>
+    <button class="search-clear" id="search-clear" onclick="clearSearch()">✕ Clear</button>
+  </div>
 
 <div class="dashboard-section">
     <div class="section-title">🗂 Filter & Explore</div>
@@ -786,14 +830,34 @@ function applyFilters() {
     if (bank === 'no'  &&  s.Bank_Account_No) return false;
     if (cont === 'yes' && !s.Contact_No) return false;
     if (cont === 'no'  &&  s.Contact_No) return false;
+
+    // Search query
+    if (searchQuery) {
+      const haystack = [
+        s.Student_Name, s.StudentID, s.Class, s.Father_Name,
+        s.Contact_No, s.Date_Of_Birth, s.Religion, s.Category, s.Bank_Name
+      ].filter(Boolean).join(' ').toLowerCase();
+      if (!haystack.includes(searchQuery)) return false;
+    }
+
     return true;
   });
+
+  // Update search count badge
+  const countEl = document.getElementById('search-count');
+  if (searchQuery) {
+    countEl.style.display = 'inline-block';
+    countEl.textContent = filtered.length + ' found';
+  } else {
+    countEl.style.display = 'none';
+  }
+
   renderDashboard(filtered);
 }
 
 function resetFilters() {
   ['f-class','f-gender','f-religion','f-category','f-bc','f-dis','f-bank','f-contact'].forEach(id => document.getElementById(id).value = '');
-  renderDashboard(DATA);
+  clearSearch();
 }
 
 // ═══════════════════════════════════════════════════════
@@ -1233,6 +1297,13 @@ function confirmLoad() {
   document.getElementById('result-area').style.display = 'none';
 
   setStatus('✓ Loaded ' + DATA.length + ' students', 'success');
+
+  // ── Persist to localStorage ──────────────────────────
+  try {
+    localStorage.setItem('studentPortalData', JSON.stringify(DATA));
+    localStorage.setItem('studentPortalMeta', JSON.stringify({ count: DATA.length, savedAt: Date.now() }));
+  } catch(e) { /* storage quota exceeded — skip silently */ }
+
   pendingData = null; pendingMap = null;
   document.getElementById('file-input').value = '';
 }
@@ -1274,11 +1345,59 @@ uploadBar.addEventListener('drop', e => {
 
 
 
+// ── Search state ─────────────────────────────────────────
+let searchQuery = '';
+
+function handleSearch() {
+  const input = document.getElementById('student-search');
+  searchQuery = input.value.trim().toLowerCase();
+  const clearBtn = document.getElementById('search-clear');
+  clearBtn.classList.toggle('visible', searchQuery.length > 0);
+  applyFilters();
+}
+
+function clearSearch() {
+  document.getElementById('student-search').value = '';
+  searchQuery = '';
+  document.getElementById('search-clear').classList.remove('visible');
+  document.getElementById('search-count').style.display = 'none';
+  applyFilters();
+}
+
 // ═══════════════════════════════════════════════════════
-// INIT
+// INIT — restore from localStorage if available
 // ═══════════════════════════════════════════════════════
-// Portal starts empty — upload an Excel file to load data
-renderDashboard(DATA);
+(function initPortal() {
+  let restored = false;
+  try {
+    const saved = localStorage.getItem('studentPortalData');
+    const meta  = localStorage.getItem('studentPortalMeta');
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed) && parsed.length) {
+        DATA.length = 0;
+        parsed.forEach(r => DATA.push(r));
+
+        // Show restored badge
+        const badge = document.getElementById('storage-badge');
+        badge.classList.add('visible');
+        let label = 'Restored · ' + DATA.length + ' students';
+        if (meta) {
+          const m = JSON.parse(meta);
+          const d = new Date(m.savedAt);
+          label += ' · saved ' + d.toLocaleDateString();
+        }
+        document.getElementById('storage-badge-name').textContent = label;
+        document.querySelector('.hstat-val').textContent = DATA.length;
+
+        rebuildFilterDropdowns();
+        restored = true;
+      }
+    }
+  } catch(e) { /* ignore parse errors */ }
+
+  renderDashboard(DATA);
+})();
 </script>
 </body>
 </html>
